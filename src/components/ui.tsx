@@ -6,6 +6,7 @@ import {
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from 'react'
+import { translateApiMessage, useT } from '../i18n'
 import { ApiError } from '../lib/api'
 import { buttonClass, cx, type ButtonVariant } from './styles'
 
@@ -81,21 +82,24 @@ interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
   label: string
   error?: string
   options: readonly string[]
+  // Texto visible de cada opción (el value se guarda tal cual)
+  labelOf?: (option: string) => string
   placeholder?: string
 }
 
 export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select(
-  { label, error, options, placeholder = 'Sin indicar', className, ...props },
+  { label, error, options, labelOf = (o) => o, placeholder, className, ...props },
   ref,
 ) {
+  const t = useT()
   return (
     <label className="block">
       <FieldLabel label={label} />
       <span className="relative block">
         <select ref={ref} {...props} aria-invalid={!!error} className={cx(lineInput(error), 'cursor-pointer appearance-none pr-8', className)}>
-          <option value="">{placeholder}</option>
+          <option value="">{placeholder ?? t.common.notSpecified}</option>
           {options.map((o) => (
-            <option key={o} value={o}>{o}</option>
+            <option key={o} value={o}>{labelOf(o)}</option>
           ))}
         </select>
         <span aria-hidden className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 text-sm text-forest/50">↓</span>
@@ -167,8 +171,9 @@ export function Card({ title, children, className }: { title?: string; children:
 }
 
 export function ErrorMessage({ error }: { error: unknown }) {
+  const t = useT()
   if (!error) return null
-  const message = error instanceof ApiError ? error.message : 'Algo ha ido mal. Inténtalo de nuevo.'
+  const message = error instanceof ApiError ? translateApiMessage(error.message, t) || t.common.serverError : t.common.genericError
   const details = error instanceof ApiError ? error.details : undefined
   return (
     <div role="alert" className="rounded-xl bg-red-800/10 px-4 py-3 text-sm text-red-900">
@@ -176,7 +181,7 @@ export function ErrorMessage({ error }: { error: unknown }) {
       {details && (
         <ul className="mt-1 list-disc pl-5">
           {details.map((d) => (
-            <li key={d.field + d.message}>{d.field}: {d.message}</li>
+            <li key={d.field + d.message}>{d.field}: {translateApiMessage(d.message, t)}</li>
           ))}
         </ul>
       )}
@@ -184,9 +189,10 @@ export function ErrorMessage({ error }: { error: unknown }) {
   )
 }
 
-export const Spinner = () => (
-  <p className="py-16 text-center font-serif text-2xl italic text-forest/60">Cargando…</p>
-)
+export function Spinner() {
+  const t = useT()
+  return <p className="py-16 text-center font-serif text-2xl italic text-forest/60">{t.common.loading}</p>
+}
 
 export const Empty = ({ children }: { children: ReactNode }) => (
   <p className="py-12 font-serif text-3xl italic leading-snug text-forest/50">{children}</p>

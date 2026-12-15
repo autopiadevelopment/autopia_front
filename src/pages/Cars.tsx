@@ -1,47 +1,48 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
 import { CarGallery, PhotoManager } from '../components/CarPhotos'
+import { RewardsNote } from '../components/Rewards'
 import { Button, Card, Empty, ErrorMessage, Eyebrow, Field, PageHeader, Select, Spinner, TextArea } from '../components/ui'
+import { useT, type Dict } from '../i18n'
 import { api } from '../lib/api'
+import { completion, garageCompletion, has } from '../lib/cars'
 import { carsQuery } from '../lib/queries'
 import type { Car } from '../lib/types'
 
 // ── Ficha: mismas columnas que Vehículos.csv ────────────────────────────────
 
-const nf = new Intl.NumberFormat('es-ES')
 const MAX_YEAR = new Date().getFullYear() + 1
 
-type Spec = { key: keyof Car; label: string; format?: (n: number) => string }
+// Etiqueta de cada dato en t.cars.spec[key]; las unidades se formatean en el idioma del usuario
+type SpecKey = keyof Dict['cars']['spec']
+type Spec = { key: SpecKey; unit?: (t: Dict) => string }
 
-const IDENTITY: Spec[] = [
-  { key: 'year', label: 'Año' },
-  { key: 'plate', label: 'Matrícula' },
-  { key: 'color', label: 'Color' },
-  { key: 'mileage', label: 'Kilómetros', format: (n) => `${nf.format(n)} km` },
-]
+const IDENTITY: Spec[] = [{ key: 'year' }, { key: 'plate' }, { key: 'color' }, { key: 'mileage', unit: () => 'km' }]
 const MECHANICS: Spec[] = [
-  { key: 'engine', label: 'Motor' },
-  { key: 'displacement', label: 'Cilindrada', format: (n) => `${nf.format(n)} cc` },
-  { key: 'cylinders', label: 'Cilindros' },
-  { key: 'power', label: 'Potencia', format: (n) => `${nf.format(n)} CV` },
-  { key: 'gearbox', label: 'Caja de cambios' },
-  { key: 'bodyType', label: 'Carrocería' },
+  { key: 'engine' },
+  { key: 'displacement', unit: () => 'cc' },
+  { key: 'cylinders' },
+  { key: 'power', unit: (t) => t.cars.powerUnit },
+  { key: 'gearbox' },
+  { key: 'bodyType' },
 ]
-// Campos que cuentan para "ficha completa" (marca y modelo siempre están)
-const COMPLETABLE: (keyof Car)[] = [...IDENTITY, ...MECHANICS].map((s) => s.key).concat('condition', 'description')
 
-// Valores tal y como aparecen en Airtable
+// Valores tal y como aparecen en Airtable: se guardan así (en español) y se muestran traducidos con t.cars.values
 const ENGINES = ['Atmosférico', 'Turbo', 'Supercargado', 'Eléctrico']
 const GEARBOXES = ['Manual', 'Automático', 'Otra']
-const BODY_TYPES = ['Coupé', 'Cabrio', 'Berlina 4 puertas', 'Berlina', 'Compacto', 'Familiar', 'SUV', 'Spyder', 'Motor central/trasero', 'Furgoneta', 'Moto', 'Otro']
+// Carrocería, caja y estado son desplegables en Airtable: el back solo acepta estas opciones (car.routes.js)
+const BODY_TYPES = [
+  'Coupé', 'Cabrio', 'Berlina 4 puertas', 'Berlina', 'Compacto', 'Familiar', 'SUV', 'Spyder', 'Motor central/trasero',
+  'Deportivo motor central/trasero', 'Furgoneta', 'Moto', 'Autobús', 'Camión', 'Otro',
+]
 const CONDITIONS = ['Original', 'Modificado', 'Restaurado/a']
 
-const has = (v: unknown) => v !== undefined && v !== null && v !== ''
-
 function SpecList({ car, specs }: { car: Car; specs: Spec[] }) {
+  const t = useT()
+  const nf = new Intl.NumberFormat(t.locale)
   const shown = specs.filter((s) => has(car[s.key]))
   if (!shown.length) return null
   return (
@@ -50,8 +51,10 @@ function SpecList({ car, specs }: { car: Car; specs: Spec[] }) {
         const v = car[s.key] as string | number
         return (
           <div key={s.key}>
-            <dt className="text-[11px] uppercase tracking-[0.2em] text-forest/50">{s.label}</dt>
-            <dd className="mt-1">{s.format && typeof v === 'number' ? s.format(v) : v}</dd>
+            <dt className="text-[11px] uppercase tracking-[0.2em] text-forest/50">{t.cars.spec[s.key]}</dt>
+            <dd className="mt-1">
+              {s.unit && typeof v === 'number' ? `${nf.format(v)} ${s.unit(t)}` : (t.cars.values[String(v)] ?? v)}
+            </dd>
           </div>
         )
       })}
@@ -60,8 +63,9 @@ function SpecList({ car, specs }: { car: Car; specs: Spec[] }) {
 }
 
 function CarView({ car, onEdit, onDelete, deleting }: { car: Car; onEdit: () => void; onDelete: () => void; deleting: boolean }) {
+  const t = useT()
   const [expanded, setExpanded] = useState(false)
-  const pct = Math.round((COMPLETABLE.filter((k) => has(car[k])).length / COMPLETABLE.length) * 100)
+  const pct = completion(car)
   const longStory = (car.description?.length ?? 0) > 260
   const hasMechanics = MECHANICS.some((s) => has(car[s.key]))
 
@@ -78,7 +82,7 @@ function CarView({ car, onEdit, onDelete, deleting }: { car: Car; onEdit: () => 
         </div>
         {car.condition && (
           <span className="shrink-0 rounded-full px-4 py-1.5 text-[10px] font-bold uppercase tracking-[0.2em] ring-1 ring-forest/40">
-            {car.condition}
+            {t.cars.values[car.condition] ?? car.condition}
           </span>
         )}
       </div>
@@ -87,20 +91,20 @@ function CarView({ car, onEdit, onDelete, deleting }: { car: Car; onEdit: () => 
 
       {hasMechanics && (
         <div className="border-t border-forest/15 pt-6">
-          <Eyebrow className="mb-4">Mecánica</Eyebrow>
+          <Eyebrow className="mb-4">{t.cars.mechanics}</Eyebrow>
           <SpecList car={car} specs={MECHANICS} />
         </div>
       )}
 
       {car.description && (
         <figure className="border-l-2 border-forest/20 pl-5">
-          <figcaption className="text-[11px] font-bold uppercase tracking-[0.3em] text-forest/60">Su historia</figcaption>
+          <figcaption className="text-[11px] font-bold uppercase tracking-[0.3em] text-forest/60">{t.cars.story}</figcaption>
           <blockquote className={`mt-3 whitespace-pre-line font-serif text-xl italic leading-snug text-forest/80 ${expanded ? '' : 'line-clamp-4'}`}>
             {car.description}
           </blockquote>
           {longStory && (
             <button onClick={() => setExpanded((e) => !e)} className="mt-2 text-[11px] font-bold uppercase tracking-[0.2em] text-forest/60 hover:text-forest">
-              {expanded ? 'Leer menos ↑' : 'Leer más ↓'}
+              {expanded ? t.cars.readLess : t.cars.readMore}
             </button>
           )}
         </figure>
@@ -108,21 +112,21 @@ function CarView({ car, onEdit, onDelete, deleting }: { car: Car; onEdit: () => 
 
       <div className="mt-auto flex flex-wrap items-end justify-between gap-6 border-t border-forest/15 pt-6">
         <div className="flex gap-3">
-          <Button variant="secondary" onClick={onEdit}>Editar</Button>
-          <Button variant="danger" disabled={deleting} onClick={onDelete}>Eliminar</Button>
+          <Button variant="secondary" onClick={onEdit}>{t.cars.edit}</Button>
+          <Button variant="danger" disabled={deleting} onClick={onDelete}>{t.cars.delete}</Button>
         </div>
         <div className="ml-auto text-right">
           {pct < 100 ? (
-            <button onClick={onEdit} className="group text-right" title="Completa los datos que faltan">
-              <span className="block text-[11px] font-bold uppercase tracking-[0.2em] text-forest/60 group-hover:text-forest">Ficha al {pct}% · Completar</span>
+            <button onClick={onEdit} className="group text-right" title={t.cars.completeTitle}>
+              <span className="block text-[11px] font-bold uppercase tracking-[0.2em] text-forest/60 group-hover:text-forest">{t.cars.completion(pct)}</span>
               <span className="ml-auto mt-2 block h-px w-32 bg-forest/15">
                 <span className="block h-px bg-forest" style={{ width: `${pct}%` }} />
               </span>
             </button>
           ) : (
-            <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-forest/60">Ficha completa</span>
+            <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-forest/60">{t.cars.complete}</span>
           )}
-          {car.vehicleId && <p className="mt-2 text-[10px] tracking-[0.15em] text-forest/35" title="ID Vehículo">{car.vehicleId}</p>}
+          {car.vehicleId && <p className="mt-2 text-[10px] tracking-[0.15em] text-forest/35" title={t.cars.vehicleId}>{car.vehicleId}</p>}
         </div>
       </div>
     </div>
@@ -140,27 +144,29 @@ const toNumber = (s: string, int: boolean) => {
   const n = int ? Number(t.replace(/\./g, '')) : Number(t.replace(',', '.'))
   return Number.isFinite(n) && n >= 0 && (!int || Number.isInteger(n)) ? n : NaN
 }
-const numberField = (int: boolean) =>
-  z.string().refine((s) => !Number.isNaN(toNumber(s, int)), int ? 'Número entero' : 'Número no válido')
-
-const text = (max: number) => z.string().trim().max(max, `Máximo ${max} caracteres`)
-const schema = z.object({
-  brand: text(60).min(1, 'Obligatorio'),
-  model: text(120).min(1, 'Obligatorio'),
-  year: z.string().trim().refine((s) => !s || (/^\d{4}$/.test(s) && +s >= 1885 && +s <= MAX_YEAR), `Año entre 1885 y ${MAX_YEAR}`),
-  plate: text(25),
-  color: text(120),
-  mileage: numberField(true),
-  engine: text(120),
-  displacement: numberField(true),
-  cylinders: numberField(true),
-  power: numberField(false),
-  gearbox: text(40),
-  bodyType: text(60),
-  condition: text(40),
-  description: text(3000),
-})
-type Form = z.infer<typeof schema>
+// Los mensajes de error van en el idioma del usuario
+const makeSchema = (t: Dict) => {
+  const numberField = (int: boolean) =>
+    z.string().refine((s) => !Number.isNaN(toNumber(s, int)), int ? t.cars.form.integer : t.cars.form.invalidNumber)
+  const text = (max: number) => z.string().trim().max(max, t.common.maxChars(max))
+  return z.object({
+    brand: text(60).min(1, t.common.required),
+    model: text(120).min(1, t.common.required),
+    year: z.string().trim().refine((s) => !s || (/^\d{4}$/.test(s) && +s >= 1885 && +s <= MAX_YEAR), t.cars.form.yearRange(MAX_YEAR)),
+    plate: text(25),
+    color: text(120),
+    mileage: numberField(true),
+    engine: text(120),
+    displacement: numberField(true),
+    cylinders: numberField(true),
+    power: numberField(false),
+    gearbox: text(40),
+    bodyType: text(60),
+    condition: text(40),
+    description: text(3000),
+  })
+}
+type Form = z.infer<ReturnType<typeof makeSchema>>
 type Key = keyof Form
 
 const toForm = (car?: Car): Form => {
@@ -197,6 +203,10 @@ const FormGroup = ({ title, children }: { title: string; children: ReactNode }) 
 )
 
 function CarForm({ car, onDone }: { car?: Car; onDone: () => void }) {
+  const t = useT()
+  const f = t.cars.form
+  const label = (o: string) => t.cars.values[o] ?? o
+  const schema = useMemo(() => makeSchema(t), [t])
   const qc = useQueryClient()
   const { register, handleSubmit, control, formState: { errors, dirtyFields, isDirty } } = useForm<Form>({
     resolver: zodResolver(schema),
@@ -204,10 +214,10 @@ function CarForm({ car, onDone }: { car?: Car; onDone: () => void }) {
   })
   const description = useWatch({ control, name: 'description' })
   const mutation = useMutation({
-    mutationFn: (f: Form) =>
+    mutationFn: (form: Form) =>
       car
-        ? api(`/cars/${car.id}`, { method: 'PATCH', body: toPayload(f, dirtyFields) })
-        : api('/cars', { method: 'POST', body: toPayload(f) }),
+        ? api(`/cars/${car.id}`, { method: 'PATCH', body: toPayload(form, dirtyFields) })
+        : api('/cars', { method: 'POST', body: toPayload(form) }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: carsQuery.queryKey })
       qc.invalidateQueries({ queryKey: ['ticket'] })
@@ -216,43 +226,43 @@ function CarForm({ car, onDone }: { car?: Car; onDone: () => void }) {
   })
 
   return (
-    <form onSubmit={handleSubmit((f) => mutation.mutate(f))} className="grid gap-y-12 sm:grid-cols-2" noValidate>
-      <FormGroup title="Fotografías">
+    <form onSubmit={handleSubmit((form) => mutation.mutate(form))} className="grid gap-y-12 sm:grid-cols-2" noValidate>
+      <FormGroup title={f.photos}>
         {car ? (
           <PhotoManager car={car} />
         ) : (
-          <p className="font-serif text-xl italic text-forest/50 sm:col-span-2">Podrás añadir fotos en cuanto guardes el coche.</p>
+          <p className="font-serif text-xl italic text-forest/50 sm:col-span-2">{f.photosAfterSave}</p>
         )}
       </FormGroup>
 
-      <FormGroup title="Identificación">
-        <Field label="Marca" error={errors.brand?.message} {...register('brand')} />
-        <Field label="Modelo" error={errors.model?.message} {...register('model')} />
-        <Field label="Año" inputMode="numeric" placeholder="1990" error={errors.year?.message} {...register('year')} />
-        <Field label="Matrícula" error={errors.plate?.message} {...register('plate')} />
-        <Field label="Color" error={errors.color?.message} {...register('color')} />
-        <Field label="Kilómetros" inputMode="numeric" placeholder="95000" error={errors.mileage?.message} {...register('mileage')} />
+      <FormGroup title={f.identity}>
+        <Field label={f.brand} error={errors.brand?.message} {...register('brand')} />
+        <Field label={f.model} error={errors.model?.message} {...register('model')} />
+        <Field label={f.year} inputMode="numeric" placeholder="1990" error={errors.year?.message} {...register('year')} />
+        <Field label={f.plate} error={errors.plate?.message} {...register('plate')} />
+        <Field label={f.color} error={errors.color?.message} {...register('color')} />
+        <Field label={f.mileage} inputMode="numeric" placeholder="95000" error={errors.mileage?.message} {...register('mileage')} />
       </FormGroup>
 
-      <FormGroup title="Mecánica">
-        <Field label="Motor" list="car-engines" placeholder="Atmosférico, Turbo…" error={errors.engine?.message} {...register('engine')} />
-        <Field label="Cilindrada (cc)" inputMode="numeric" placeholder="2000" error={errors.displacement?.message} {...register('displacement')} />
-        <Field label="Número de cilindros" inputMode="numeric" placeholder="4" error={errors.cylinders?.message} {...register('cylinders')} />
-        <Field label="Potencia (CV)" inputMode="decimal" placeholder="190" error={errors.power?.message} {...register('power')} />
-        <Select label="Caja de cambios" options={withCurrent(GEARBOXES, car?.gearbox)} error={errors.gearbox?.message} {...register('gearbox')} />
-        <Field label="Tipo de carrocería" list="car-bodies" placeholder="Coupé, Cabrio…" error={errors.bodyType?.message} {...register('bodyType')} />
-        <Select label="Estado de conservación" options={withCurrent(CONDITIONS, car?.condition)} error={errors.condition?.message} {...register('condition')} />
-        <datalist id="car-engines">{ENGINES.map((o) => <option key={o} value={o} />)}</datalist>
-        <datalist id="car-bodies">{BODY_TYPES.map((o) => <option key={o} value={o} />)}</datalist>
+      <FormGroup title={f.mechanics}>
+        <Field label={f.engine} list="car-engines" placeholder={f.enginePlaceholder} error={errors.engine?.message} {...register('engine')} />
+        <Field label={f.displacement} inputMode="numeric" placeholder="2000" error={errors.displacement?.message} {...register('displacement')} />
+        <Field label={f.cylinders} inputMode="numeric" placeholder="4" error={errors.cylinders?.message} {...register('cylinders')} />
+        <Field label={f.power} inputMode="decimal" placeholder="190" error={errors.power?.message} {...register('power')} />
+        <Select label={f.gearbox} options={withCurrent(GEARBOXES, car?.gearbox)} labelOf={label} error={errors.gearbox?.message} {...register('gearbox')} />
+        <Select label={f.bodyType} options={withCurrent(BODY_TYPES, car?.bodyType)} labelOf={label} error={errors.bodyType?.message} {...register('bodyType')} />
+        <Select label={f.condition} options={withCurrent(CONDITIONS, car?.condition)} labelOf={label} error={errors.condition?.message} {...register('condition')} />
+        {/* El valor que se guarda es el de Airtable; la etiqueta, en el idioma del usuario */}
+        <datalist id="car-engines">{ENGINES.map((o) => <option key={o} value={o} label={label(o) !== o ? label(o) : undefined} />)}</datalist>
       </FormGroup>
 
-      <FormGroup title="Historia">
+      <FormGroup title={f.history}>
         <div className="sm:col-span-2">
           <TextArea
-            label="Historia personal y emocional"
+            label={f.description}
             hint={`${description?.length ?? 0}/3000`}
             rows={6}
-            placeholder="Cómo llegó a tu vida, qué te hace sentir, qué le has hecho…"
+            placeholder={f.descriptionPlaceholder}
             error={errors.description?.message}
             {...register('description')}
           />
@@ -262,8 +272,8 @@ function CarForm({ car, onDone }: { car?: Car; onDone: () => void }) {
       <div className="space-y-3 sm:col-span-2">
         <ErrorMessage error={mutation.error} />
         <div className="flex gap-2">
-          <Button type="submit" disabled={mutation.isPending || (!!car && !isDirty)}>{car ? 'Guardar' : 'Añadir coche'}</Button>
-          <Button type="button" variant="secondary" onClick={onDone}>Cancelar</Button>
+          <Button type="submit" disabled={mutation.isPending || (!!car && !isDirty)}>{car ? t.cars.save : t.cars.add}</Button>
+          <Button type="button" variant="secondary" onClick={onDone}>{t.common.cancel}</Button>
         </div>
       </div>
     </form>
@@ -273,6 +283,7 @@ function CarForm({ car, onDone }: { car?: Car; onDone: () => void }) {
 // ── Página ──────────────────────────────────────────────────────────────────
 
 export default function Cars() {
+  const t = useT()
   const qc = useQueryClient()
   const [editing, setEditing] = useState<string | 'new' | null>(null)
   const { data, isLoading, error } = useQuery(carsQuery)
@@ -288,18 +299,20 @@ export default function Cars() {
   return (
     <>
       <PageHeader
-        eyebrow={count ? `Garaje · ${count} ${count === 1 ? 'coche' : 'coches'}` : 'Garaje'}
-        title="Mis"
-        accent="coches"
-        action={editing !== 'new' && <Button onClick={() => setEditing('new')}>Añadir coche</Button>}
+        eyebrow={count ? t.cars.eyebrowCount(count) : t.cars.eyebrow}
+        title={t.cars.title}
+        accent={t.cars.accent}
+        action={editing !== 'new' && <Button onClick={() => setEditing('new')}>{t.cars.add}</Button>}
       />
 
+      <RewardsNote variant="cars" garagePct={data && garageCompletion(data)} className="mt-10" />
+
       <div className="mt-12 space-y-8">
-        {editing === 'new' && <Card title="Nuevo coche"><CarForm onDone={() => setEditing(null)} /></Card>}
+        {editing === 'new' && <Card title={t.cars.newCar}><CarForm onDone={() => setEditing(null)} /></Card>}
 
         {isLoading && <Spinner />}
         <ErrorMessage error={error ?? remove.error} />
-        {data?.length === 0 && editing !== 'new' && <Empty>Tu garaje está vacío. Añade tu primer coche.</Empty>}
+        {data?.length === 0 && editing !== 'new' && <Empty>{t.cars.empty}</Empty>}
 
         <div className="grid gap-8 2xl:grid-cols-2">
           {data?.map((car) => (
@@ -311,7 +324,7 @@ export default function Cars() {
                   car={car}
                   onEdit={() => setEditing(car.id)}
                   deleting={remove.isPending}
-                  onDelete={() => confirm(`¿Eliminar ${car.brand} ${car.model}?`) && remove.mutate(car.id)}
+                  onDelete={() => confirm(t.cars.confirmDelete(`${car.brand} ${car.model}`)) && remove.mutate(car.id)}
                 />
               )}
             </Card>

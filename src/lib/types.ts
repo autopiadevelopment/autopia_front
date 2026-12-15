@@ -36,8 +36,9 @@ export interface Participation {
   car?: Pick<Car, 'id' | 'brand' | 'model' | 'year' | 'plate'> | null
 }
 
-// unknown: no está en la BBDD · pending: ya vino a Autopia pero aún no tiene contraseña · active: entra con contraseña
-export type AccountStatus = 'unknown' | 'pending' | 'active'
+// unknown: no está en la BBDD · invited: no tiene cuenta, pero puede crearla (está en prerregistros y en promoCodes)
+// pending: ya vino a Autopia pero aún no tiene contraseña · active: entra con contraseña
+export type AccountStatus = 'unknown' | 'invited' | 'pending' | 'active'
 
 export interface CompleteAccess {
   ticket: string
@@ -49,7 +50,8 @@ export interface AuthResponse {
   token: string
 }
 
-export interface EventInfo {
+// Datos fijos del evento (no dependen del idioma)
+export interface EventBase {
   id: string // ID Evento (Eventos.csv)
   name: string
   year: number
@@ -58,29 +60,20 @@ export interface EventInfo {
   city: string
   province: string
   venue: string
+}
+
+// Evento con sus textos ya en el idioma del usuario
+export interface EventInfo extends EventBase {
   summary: string
   schedule: { time: string; title: string; text?: string }[]
   tips: string[]
 }
 
-// pending: preinscrito, el equipo aún no ha decidido · accepted: tiene plaza (y QR) · rejected: sin plaza
+// pending: solicitada, el equipo aún no ha decidido · accepted: tiene plaza (y QR) · rejected: sin plaza
 export type TicketStatus = 'pending' | 'accepted' | 'rejected'
 
-// Prerregistro tal y como lo devuelve GET /users/me/preregistrations (uno por evento)
-export interface Preregistration {
-  id: string
-  eventId?: string // ID Evento (Eventos.csv)
-  event?: string
-  year: number
-  date?: string
-  city?: string
-  province?: string
-  status: 'preregistered'
-  createdAt: string
-}
-
 // Entrada tal y como la devuelve GET /users/me/tickets (tabla de entradas, una por evento).
-// Va con un coche (no es el prerregistro, que no lleva coche); car es null si el usuario lo borró.
+// Va con un coche; car es null si el usuario lo borró.
 export interface TicketRecord {
   id: string
   eventId: string // ID Evento (Eventos.csv)
@@ -105,5 +98,4 @@ export interface Ticket {
   gate?: string
   doorsOpen?: string
   car: Pick<Car, 'brand' | 'model' | 'year' | 'plate'> | null
-  event: EventInfo
 }

@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { useT } from '../i18n'
 import { hash } from '../lib/hash'
 
 // MOCK: dibuja un patrón con aspecto de QR (versión 3, 29×29) a partir del código,
@@ -55,9 +56,10 @@ function modules(value: string) {
 }
 
 export function QrCode({ value, className }: { value: string; className?: string }) {
+  const t = useT()
   const d = useMemo(() => modules(value), [value])
   return (
-    <svg viewBox={`0 0 ${N} ${N}`} className={className} role="img" aria-label={`Código QR de la entrada ${value}`} shapeRendering="crispEdges">
+    <svg viewBox={`0 0 ${N} ${N}`} className={className} role="img" aria-label={t.ticket.qrAria(value)} shapeRendering="crispEdges">
       <path d={d} fill="currentColor" />
     </svg>
   )

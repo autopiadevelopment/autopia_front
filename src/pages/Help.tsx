@@ -5,53 +5,11 @@ import { Link } from 'react-router-dom'
 import { z } from 'zod'
 import { useAuth } from '../auth/AuthContext'
 import { Button, Empty, Field, PageHeader, Section, TextArea } from '../components/ui'
+import { useI18n, useT, type Dict } from '../i18n'
 import { site } from '../lib/site'
 import { useHashScroll } from '../lib/useHashScroll'
 
-type Faq = { q: string; a: string; link?: { to: string; label: string } }
-
-// Contenido provisional (de relleno, basado en autopia.events/sobre-nosotros): revisar con el equipo antes de publicar
-const FAQS: { title: string; description: string; items: Faq[] }[] = [
-  {
-    title: 'Sobre Autopía',
-    description: 'Quiénes somos y qué es esto del bosque.',
-    items: [
-      {
-        q: '¿Qué es Autopía?',
-        a: 'Un encuentro de coches clásicos, especiales y de vanguardia en 70 hectáreas de bosque. Cultura del automóvil y ocio en un mismo sitio, sin prisas.',
-      },
-      {
-        q: '¿Quién está detrás?',
-        a: 'Juan Hernández-Luike, ligado desde siempre a Luike Motorpress, y Héctor Álvarez, creador de If You Like Cars. Lo organizamos junto a Luikemotion, IYLC y Last Lap.',
-      },
-      {
-        q: '¿Qué tipo de coches se ven?',
-        a: 'De todo un poco: clásicos, deportivos, rarezas y coches con historia. Más que el valor del coche, nos importa lo que cuenta.',
-      },
-    ],
-  },
-  {
-    title: 'Tu coche',
-    description: 'La ficha que revisa el equipo.',
-    items: [
-      {
-        q: 'Hay datos de mi coche que están mal',
-        a: 'Puedes corregirlos tú mismo desde «Mis coches», con el botón Editar.',
-        link: { to: '/coches', label: 'Ir a mis coches' },
-      },
-    ],
-  },
-  {
-    title: 'Tu cuenta',
-    description: 'Acceso, datos y comunicaciones.',
-    items: [
-      {
-        q: 'He olvidado mi contraseña',
-        a: 'En la pantalla de acceso, escribe tu email y pulsa «¿Has olvidado tu contraseña?». Te enviaremos un código para crear una nueva.',
-      },
-    ],
-  },
-]
+type Faq = Dict['help']['faqs'][number]['items'][number]
 
 const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
@@ -74,12 +32,15 @@ function FaqItem({ faq }: { faq: Faq }) {
   )
 }
 
-const contactSchema = z.object({
-  message: z.string().trim().min(10, 'Cuéntanos un poco más (mín. 10 caracteres)').max(2000),
-})
-type ContactForm = z.infer<typeof contactSchema>
+const makeContactSchema = (t: Dict) =>
+  z.object({
+    message: z.string().trim().min(10, t.help.messageMin).max(2000, t.common.maxChars(2000)),
+  })
+type ContactForm = z.infer<ReturnType<typeof makeContactSchema>>
 
 function Contact() {
+  const { t, lang } = useI18n()
+  const contactSchema = useMemo(() => makeContactSchema(t), [t])
   const { user } = useAuth()
   const [opened, setOpened] = useState(false)
   const { register, handleSubmit, formState: { errors } } = useForm<ContactForm>({ resolver: zodResolver(contactSchema) })
@@ -87,29 +48,29 @@ function Contact() {
   // Sin backend de contacto: se abre el cliente de correo con el mensaje ya escrito
   const send = ({ message }: ContactForm) => {
     const body = `${message}\n\n—\n${[user?.name, user?.surname].filter(Boolean).join(' ')}\n${user?.email}`
-    window.location.assign(`mailto:${site.email}?subject=${encodeURIComponent('[Área de usuario] Contacto')}&body=${encodeURIComponent(body)}`)
+    window.location.assign(`mailto:${site.email}?subject=${encodeURIComponent(`[Área de usuario · ${lang.toUpperCase()}] Contacto`)}&body=${encodeURIComponent(body)}`)
     setOpened(true)
   }
 
   return (
     <div id="contacto" className="scroll-mt-24">
-      <Section title="Contacto" description="¿No encuentras lo que buscas? Escríbenos.">
+      <Section title={t.help.contact} description={t.help.contactNote}>
         <div className="grid gap-12 2xl:grid-cols-[1fr_16rem]">
           <form onSubmit={handleSubmit(send)} className="grid gap-y-8" noValidate>
-            <TextArea label="Mensaje" rows={5} error={errors.message?.message} {...register('message')} />
+            <TextArea label={t.help.message} rows={5} error={errors.message?.message} {...register('message')} />
             <div className="space-y-3">
-              <Button type="submit">Escribir email</Button>
+              <Button type="submit">{t.help.send}</Button>
               <p className="text-xs text-forest/50">
                 {opened
-                  ? 'Si no se ha abierto tu aplicación de correo, inténtalo de nuevo en unos minutos.'
-                  : `Se abrirá tu aplicación de correo con el mensaje listo. Te responderemos a ${user?.email}.`}
+                  ? t.help.opened
+                  : t.help.willOpen(user?.email ?? '')}
               </p>
             </div>
           </form>
 
           <dl className="space-y-6 border-t border-forest/15 pt-8 2xl:border-l 2xl:border-t-0 2xl:pl-10 2xl:pt-0">
             <div>
-              <dt className="text-[11px] font-bold uppercase tracking-[0.2em] text-forest/50">Web</dt>
+              <dt className="text-[11px] font-bold uppercase tracking-[0.2em] text-forest/50">{t.help.web}</dt>
               <dd className="mt-1"><a href={site.web} target="_blank" rel="noreferrer" className="font-serif text-2xl italic hover:underline">{site.web.replace(/^https?:\/\//, '')}</a></dd>
             </div>
           </dl>
@@ -120,6 +81,8 @@ function Contact() {
 }
 
 export default function Help() {
+  const t = useT()
+  const FAQS = t.help.faqs
   const [query, setQuery] = useState('')
   useHashScroll()
 
@@ -127,19 +90,19 @@ export default function Help() {
     const q = norm(query.trim())
     if (!q) return FAQS
     return FAQS.map((g) => ({ ...g, items: g.items.filter((f) => norm(f.q + ' ' + f.a).includes(q)) })).filter((g) => g.items.length)
-  }, [query])
+  }, [query, FAQS])
 
   return (
     <>
       <PageHeader
-        eyebrow="Ayuda"
-        title="¿En qué te"
-        accent="ayudamos?"
-        action={<a href="#contacto" className="font-serif text-2xl italic text-forest/70 hover:text-forest">Contactar →</a>}
+        eyebrow={t.help.eyebrow}
+        title={t.help.title}
+        accent={t.help.accent}
+        action={<a href="#contacto" className="font-serif text-2xl italic text-forest/70 hover:text-forest">{t.help.contactLink}</a>}
       />
 
       <div className="max-w-xl pt-10">
-        <Field label="Buscar en las preguntas" type="search" placeholder="Coches, contraseña…" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <Field label={t.help.search} type="search" placeholder={t.help.searchPlaceholder} value={query} onChange={(e) => setQuery(e.target.value)} />
       </div>
 
       {groups.map((g) => (
@@ -149,7 +112,7 @@ export default function Help() {
       ))}
       {!groups.length && (
         <div className="border-b border-forest/15">
-          <Empty>No hay preguntas que coincidan con «{query}». Escríbenos abajo y te ayudamos.</Empty>
+          <Empty>{t.help.noResults(query)}</Empty>
         </div>
       )}
 

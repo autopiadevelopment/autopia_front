@@ -1,24 +1,26 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation } from '@tanstack/react-query'
-import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { useAuth } from '../auth/AuthContext'
 import { CodeInput } from '../components/CodeInput'
 import { Button, ErrorMessage, Field } from '../components/ui'
+import { useT, type Dict } from '../i18n'
 import { api, ApiError } from '../lib/api'
 import type { AccountStatus } from '../lib/types'
 
 // Acceso sin contraseña de entrada: primero el email y, según quién sea, el camino que le toca.
 //   active  → contraseña (o código si la ha olvidado)
 //   pending → "ya nos conocemos" → código → crear contraseña
+//   invited → sin cuenta, pero en prerregistros y en promoCodes → código → crear contraseña (y la cuenta)
 //   unknown → no está en la BBDD: no puede entrar
 
 type Reason = 'claim' | 'reset'
 type Step =
   | { name: 'email' }
   | { name: 'password' }
-  | { name: 'welcome' }
+  | { name: 'welcome'; status: 'pending' | 'invited' }
   | { name: 'unknown' }
   | { name: 'code'; reason: Reason; resendIn: number }
   | { name: 'create'; reason: Reason; ticket: string }
@@ -39,14 +41,20 @@ export default function Access() {
           defaultEmail={email}
           onFound={(found, status) => {
             setEmail(found)
-            setStep(status === 'active' ? { name: 'password' } : status === 'pending' ? { name: 'welcome' } : { name: 'unknown' })
+            setStep(
+              status === 'active'
+                ? { name: 'password' }
+                : status === 'pending' || status === 'invited'
+                  ? { name: 'welcome', status }
+                  : { name: 'unknown' },
+            )
           }}
         />
       )
     case 'password':
       return <PasswordStep email={email} onChangeEmail={restart} onForgot={toCode('reset')} />
     case 'welcome':
-      return <WelcomeStep email={email} onChangeEmail={restart} onSent={toCode('claim')} />
+      return <WelcomeStep email={email} status={step.status} onChangeEmail={restart} onSent={toCode('claim')} />
     case 'unknown':
       return <UnknownStep email={email} onChangeEmail={restart} />
     case 'code':
@@ -98,10 +106,11 @@ function TextButton({ children, ...props }: ButtonHTMLAttributes<HTMLButtonEleme
 }
 
 function EmailChip({ email, onChange }: { email: string; onChange: () => void }) {
+  const t = useT()
   return (
     <div className="mt-8 flex items-center justify-between gap-4 border-y border-forest/15 py-3">
       <span className="truncate text-sm">{email}</span>
-      <TextButton onClick={onChange}>Cambiar</TextButton>
+      <TextButton onClick={onChange}>{t.access.change}</TextButton>
     </div>
   )
 }
@@ -123,10 +132,13 @@ function useCountdown(initial: number) {
 
 /* ───────────── 1 · Email ───────────── */
 
-const emailSchema = z.object({ email: z.string().trim().toLowerCase().pipe(z.email('Introduce un email válido')) })
-type EmailForm = z.infer<typeof emailSchema>
+const makeEmailSchema = (t: Dict) => z.object({ email: z.string().trim().toLowerCase().pipe(z.email(t.access.email.invalid)) })
+type EmailForm = z.infer<ReturnType<typeof makeEmailSchema>>
 
 function EmailStep({ defaultEmail, onFound }: { defaultEmail: string; onFound: (email: string, status: AccountStatus) => void }) {
+  const t = useT()
+  const c = t.access.email
+  const emailSchema = useMemo(() => makeEmailSchema(t), [t])
   const { register, handleSubmit, formState: { errors } } = useForm<EmailForm>({
     resolver: zodResolver(emailSchema),
     defaultValues: { email: defaultEmail },
@@ -137,26 +149,29 @@ function EmailStep({ defaultEmail, onFound }: { defaultEmail: string; onFound: (
   })
 
   return (
-    <Stage eyebrow="Área de usuario" title="Te damos la" accent="bienvenida">
-      <Lead>Tus coches, tus ediciones y todo lo que has vivido en Autopía, en un solo lugar.</Lead>
+    <Stage eyebrow={c.eyebrow} title={c.title} accent={c.accent}>
+      <Lead>{c.lead}</Lead>
       <form onSubmit={handleSubmit((d) => lookup.mutate(d))} className="mt-10 space-y-8" noValidate>
-        <Field label="Email" type="email" autoComplete="email" autoFocus error={errors.email?.message} {...register('email')} />
+        <Field label={c.label} type="email" autoComplete="email" autoFocus error={errors.email?.message} {...register('email')} />
         <ErrorMessage error={lookup.error} />
         <Button type="submit" className="w-full" disabled={lookup.isPending}>
-          {lookup.isPending ? 'Un momento…' : 'Continuar'}
+          {lookup.isPending ? t.access.wait : c.submit}
         </Button>
       </form>
-      <Body>Si ya has estado en Autopía, te reconoceremos.</Body>
+      <Body>{c.note}</Body>
     </Stage>
   )
 }
 
 /* ───────────── 2a · Cuenta activa: contraseña ───────────── */
 
-const passwordSchema = z.object({ password: z.string().min(1, 'Introduce tu contraseña') })
-type PasswordForm = z.infer<typeof passwordSchema>
+const makePasswordSchema = (t: Dict) => z.object({ password: z.string().min(1, t.access.password.empty) })
+type PasswordForm = z.infer<ReturnType<typeof makePasswordSchema>>
 
 function PasswordStep({ email, onChangeEmail, onForgot }: { email: string; onChangeEmail: () => void; onForgot: (r: { resendIn: number }) => void }) {
+  const t = useT()
+  const c = t.access.password
+  const passwordSchema = useMemo(() => makePasswordSchema(t), [t])
   const { login } = useAuth()
   const { register, handleSubmit, formState: { errors } } = useForm<PasswordForm>({ resolver: zodResolver(passwordSchema) })
   const signIn = useMutation({ mutationFn: ({ password }: PasswordForm) => login(email, password) })
@@ -164,46 +179,55 @@ function PasswordStep({ email, onChangeEmail, onForgot }: { email: string; onCha
 
   const error =
     signIn.error instanceof ApiError && signIn.error.status === 401
-      ? new ApiError(401, 'La contraseña no es correcta.')
+      ? new ApiError(401, c.wrong)
       : signIn.error
 
   return (
-    <Stage eyebrow="Hola de nuevo" title="Qué alegría" accent="volver a verte">
+    <Stage eyebrow={c.eyebrow} title={c.title} accent={c.accent}>
       <EmailChip email={email} onChange={onChangeEmail} />
       <form onSubmit={handleSubmit((d) => signIn.mutate(d))} className="mt-10 space-y-8" noValidate>
         <HiddenUsername email={email} />
-        <Field label="Contraseña" type="password" autoComplete="current-password" autoFocus error={errors.password?.message} {...register('password')} />
+        <Field label={c.label} type="password" autoComplete="current-password" autoFocus error={errors.password?.message} {...register('password')} />
         <ErrorMessage error={error ?? forgot.error} />
         <Button type="submit" className="w-full" disabled={signIn.isPending}>
-          {signIn.isPending ? 'Entrando…' : 'Entrar'}
+          {signIn.isPending ? c.submitting : c.submit}
         </Button>
       </form>
       <div className="mt-8 text-center">
         <TextButton onClick={() => forgot.mutate()} disabled={forgot.isPending}>
-          {forgot.isPending ? 'Enviándote un código…' : '¿Has olvidado tu contraseña?'}
+          {forgot.isPending ? c.forgotSending : c.forgot}
         </TextButton>
       </div>
     </Stage>
   )
 }
 
-/* ───────────── 2b · Ya vino a Autopia, pero sin contraseña ───────────── */
+/* ───────────── 2b · Ya vino a Autopia (pending) o puede crear su cuenta (invited) ───────────── */
 
-function WelcomeStep({ email, onChangeEmail, onSent }: { email: string; onChangeEmail: () => void; onSent: (r: { resendIn: number }) => void }) {
+function WelcomeStep({
+  email,
+  status,
+  onChangeEmail,
+  onSent,
+}: {
+  email: string
+  status: 'pending' | 'invited'
+  onChangeEmail: () => void
+  onSent: (r: { resendIn: number }) => void
+}) {
+  const t = useT()
+  const c = status === 'invited' ? t.access.invited : t.access.welcome
   const send = useMutation({ mutationFn: () => sendCode(email), onSuccess: onSent })
 
   return (
-    <Stage eyebrow="Cuenta encontrada" title="Vaya, ya" accent="nos conocemos">
-      <Lead>Parece que has venido a Autopía anteriormente y ya formas parte de nuestro registro.</Lead>
-      <Body>
-        Para ver tu área de usuario, crea una contraseña para tu cuenta. Antes te enviaremos un código a tu email
-        para confirmar que eres tú.
-      </Body>
+    <Stage eyebrow={c.eyebrow} title={c.title} accent={c.accent}>
+      <Lead>{c.lead}</Lead>
+      <Body>{c.body}</Body>
       <EmailChip email={email} onChange={onChangeEmail} />
       <div className="mt-10 space-y-8">
         <ErrorMessage error={send.error} />
         <Button className="w-full" onClick={() => send.mutate()} disabled={send.isPending} autoFocus>
-          {send.isPending ? 'Enviando…' : 'Enviarme el código'}
+          {send.isPending ? t.access.sending : c.submit}
         </Button>
       </div>
     </Stage>
@@ -213,17 +237,15 @@ function WelcomeStep({ email, onChangeEmail, onSent }: { email: string; onChange
 /* ───────────── 2c · No está en la BBDD ───────────── */
 
 function UnknownStep({ email, onChangeEmail }: { email: string; onChangeEmail: () => void }) {
+  const c = useT().access.unknown
   return (
-    <Stage eyebrow="Sin registro" title="No te" accent="encontramos">
-      <Lead>Este email no figura entre quienes han pasado por Autopía.</Lead>
-      <Body>
-        El área de usuario es para quienes ya han venido a alguna edición. Comprueba que está bien escrito o prueba con
-        el email que usaste al inscribirte.
-      </Body>
+    <Stage eyebrow={c.eyebrow} title={c.title} accent={c.accent}>
+      <Lead>{c.lead}</Lead>
+      <Body>{c.body}</Body>
       <EmailChip email={email} onChange={onChangeEmail} />
       <div className="mt-10">
         <Button className="w-full" onClick={onChangeEmail} autoFocus>
-          Probar con otro email
+          {c.retry}
         </Button>
       </div>
     </Stage>
@@ -243,6 +265,8 @@ function CodeStep({
   onChangeEmail: () => void
   onVerified: (ticket: string) => void
 }) {
+  const t = useT()
+  const c = t.access.code
   const [code, setCode] = useState('')
   const [left, setLeft] = useCountdown(resendIn)
   const verify = useMutation({
@@ -261,8 +285,8 @@ function CodeStep({
   const submit = (c: string) => !verify.isPending && verify.mutate(c)
 
   return (
-    <Stage eyebrow="Verificación" title="Revisa tu" accent="correo">
-      <Lead>Te hemos enviado un código de seis cifras. Caduca en 10 minutos.</Lead>
+    <Stage eyebrow={c.eyebrow} title={c.title} accent={c.accent}>
+      <Lead>{c.lead}</Lead>
       <EmailChip email={email} onChange={onChangeEmail} />
       <form
         onSubmit={(e) => {
@@ -285,19 +309,19 @@ function CodeStep({
         />
         <ErrorMessage error={verify.error ?? resend.error} />
         <Button type="submit" className="w-full" disabled={code.length < 6 || verify.isPending}>
-          {verify.isPending ? 'Comprobando…' : 'Confirmar'}
+          {verify.isPending ? c.checking : c.submit}
         </Button>
       </form>
       <p className="mt-8 text-center text-sm leading-relaxed text-forest/70">
-        {resend.isSuccess && left > 0 ? 'Te hemos enviado un código nuevo.' : '¿No te ha llegado? Mira en la carpeta de spam.'}
+        {resend.isSuccess && left > 0 ? c.resent : c.spam}
         <br />
         {left > 0 ? (
           <span className="font-serif text-lg italic text-forest/50">
-            Podrás pedir otro en {left} s
+            {c.wait(left)}
           </span>
         ) : (
           <TextButton onClick={() => resend.mutate()} disabled={resend.isPending}>
-            {resend.isPending ? 'Enviando…' : 'Enviarme otro código'}
+            {resend.isPending ? t.access.sending : c.resend}
           </TextButton>
         )}
       </p>
@@ -307,13 +331,14 @@ function CodeStep({
 
 /* ───────────── 4 · Crear contraseña ───────────── */
 
-const createSchema = z
-  .object({
-    password: z.string().min(8, 'Mínimo 8 caracteres').max(72, 'Máximo 72 caracteres'),
-    confirm: z.string(),
-  })
-  .refine((d) => d.password === d.confirm, { path: ['confirm'], message: 'Las contraseñas no coinciden' })
-type CreateForm = z.infer<typeof createSchema>
+const makeCreateSchema = (t: Dict) =>
+  z
+    .object({
+      password: z.string().min(8, t.access.create.min).max(72, t.access.create.max),
+      confirm: z.string(),
+    })
+    .refine((d) => d.password === d.confirm, { path: ['confirm'], message: t.access.create.mismatch })
+type CreateForm = z.infer<ReturnType<typeof makeCreateSchema>>
 
 function CreatePasswordStep({
   email,
@@ -326,6 +351,8 @@ function CreatePasswordStep({
   ticket: string
   onRestart: () => void
 }) {
+  const t = useT()
+  const createSchema = useMemo(() => makeCreateSchema(t), [t])
   const { completeAccess } = useAuth()
   const { register, handleSubmit, formState: { errors } } = useForm<CreateForm>({ resolver: zodResolver(createSchema) })
   const save = useMutation({
@@ -333,22 +360,7 @@ function CreatePasswordStep({
   })
   const expired = save.error instanceof ApiError && save.error.status === 401
 
-  const copy = {
-    claim: {
-      eyebrow: 'Último paso',
-      title: 'Crea tu',
-      accent: 'contraseña',
-      lead: 'Email confirmado. Con ella entrarás en tu área de usuario a partir de ahora.',
-      cta: 'Entrar en Autopía',
-    },
-    reset: {
-      eyebrow: 'Nueva contraseña',
-      title: 'Elige una',
-      accent: 'contraseña nueva',
-      lead: 'Email confirmado. Escoge una que no uses en ningún otro sitio.',
-      cta: 'Guardar y entrar',
-    },
-  }[reason]
+  const copy = t.access.create[reason]
 
   return (
     <Stage eyebrow={copy.eyebrow} title={copy.title} accent={copy.accent}>
@@ -356,18 +368,18 @@ function CreatePasswordStep({
       <form onSubmit={handleSubmit((d) => save.mutate(d))} className="mt-10 space-y-8" noValidate>
         <HiddenUsername email={email} />
         <div className="grid gap-8 sm:grid-cols-2">
-          <Field label="Contraseña" type="password" autoComplete="new-password" autoFocus error={errors.password?.message} {...register('password')} />
-          <Field label="Repítela" type="password" autoComplete="new-password" error={errors.confirm?.message} {...register('confirm')} />
+          <Field label={t.access.create.label} type="password" autoComplete="new-password" autoFocus error={errors.password?.message} {...register('password')} />
+          <Field label={t.access.create.repeat} type="password" autoComplete="new-password" error={errors.confirm?.message} {...register('confirm')} />
         </div>
-        <Body>Mínimo 8 caracteres.</Body>
+        <Body>{t.access.create.hint}</Body>
         <ErrorMessage error={save.error} />
         {expired ? (
           <Button type="button" className="w-full" onClick={onRestart}>
-            Volver a empezar
+            {t.access.create.restart}
           </Button>
         ) : (
           <Button type="submit" className="w-full" disabled={save.isPending}>
-            {save.isPending ? 'Un momento…' : copy.cta}
+            {save.isPending ? t.access.wait : copy.cta}
           </Button>
         )}
       </form>

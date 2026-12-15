@@ -1,17 +1,18 @@
 import { useQuery } from '@tanstack/react-query'
+import { useMemo } from 'react'
 import { useAuth } from '../auth/AuthContext'
+import { useT, type Dict } from '../i18n'
 import { api } from './api'
-import type { EventInfo, Preregistration, Ticket, TicketRecord, TicketStatus, User } from './types'
+import type { EventBase, EventInfo, Ticket, TicketRecord, User } from './types'
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Prerregistro y entrada son cosas distintas, cada una con su tabla:
-// - Prerregistro: GET /users/me/preregistrations. No lleva coche.
-// - Entrada: GET /users/me/tickets. Lleva coche. De momento la tabla está vacía.
+// Entrada: GET /users/me/tickets. Lleva coche. De momento la tabla está vacía.
 // MOCK: solo los datos del evento (programa, consejos), que aún no están en la API.
 // ─────────────────────────────────────────────────────────────────────────────
 
-// mock: AUTOPÍA Madrid 2027 (EVT-003 en Eventos.csv). Programa y consejos inventados.
-const CURRENT_EVENT: EventInfo = {
+// mock: AUTOPÍA Madrid 2027 (EVT-003 en Eventos.csv). Los textos (resumen, programa y consejos,
+// inventados) están traducidos en el diccionario: t.event. useCurrentEvent() los junta.
+const CURRENT_EVENT: EventBase = {
   id: 'EVT-003',
   name: 'AUTOPÍA Madrid',
   year: 2027,
@@ -20,38 +21,14 @@ const CURRENT_EVENT: EventInfo = {
   city: 'Boadilla del Monte',
   province: 'Madrid',
   venue: 'Bosque de la Ciudad Financiera del Santander',
-  summary:
-    'La edición madrileña vuelve al bosque de la Ciudad Financiera del Santander: un fin de semana entre clásicos, deportivos y coches con historia, con ruta por el pinar, comida bajo los árboles y los premios Autopía al caer la tarde.',
-  schedule: [
-    { time: '08:00', title: 'Acceso de participantes', text: 'Llegada y colocación de los coches por zonas. El acceso cierra a las 09:30.' },
-    { time: '10:00', title: 'Apertura al público', text: 'Se abren las puertas para visitantes.' },
-    { time: '11:30', title: 'Ruta por el bosque', text: 'Salida escalonada de los participantes inscritos en la ruta.' },
-    { time: '13:30', title: 'Comida bajo los pinos', text: 'Food trucks y zona de picnic.' },
-    { time: '16:30', title: 'Premios Autopía', text: 'Mejor historia, mejor restauración y elección del público.' },
-    { time: '18:30', title: 'Cierre', text: 'Salida ordenada de los coches, siguiendo al equipo de pista.' },
-  ],
-  tips: [
-    'Lleva la entrada en el móvil con el brillo alto; no hace falta imprimirla.',
-    'Documentación del coche y seguro en vigor, y depósito con margen para la ruta.',
-    'Calzado cómodo: el recinto es de tierra y pinar.',
-    'Perros con correa, bienvenidos.',
-    'Está prohibido fumar y hacer fuego en toda la zona de bosque.',
-  ],
 }
 
 export const currentEvent = CURRENT_EVENT
 
-// Prerregistro del usuario al evento actual (o null). No va unido a ningún coche.
-export function useCurrentPreregistration() {
-  const { user } = useAuth()
-  return useQuery({
-    queryKey: ['preregistrations', user?.id],
-    enabled: !!user,
-    queryFn: () =>
-      api<{ preregistrations: Preregistration[] }>('/users/me/preregistrations').then(
-        (r) => r.preregistrations.find((p) => p.eventId === CURRENT_EVENT.id) ?? null,
-      ),
-  })
+// Evento actual con sus textos en el idioma del usuario
+export function useCurrentEvent(): EventInfo {
+  const t = useT()
+  return useMemo(() => ({ ...CURRENT_EVENT, ...t.event }), [t])
 }
 
 const toTicket = (user: User, t: TicketRecord): Ticket => ({
@@ -63,7 +40,6 @@ const toTicket = (user: User, t: TicketRecord): Ticket => ({
   gate: t.gate,
   doorsOpen: t.doorsOpen,
   car: t.car,
-  event: CURRENT_EVENT,
 })
 
 // Entrada del usuario al evento actual (o null)
@@ -80,69 +56,68 @@ export function useCurrentTicket() {
   })
 }
 
-// "Porsche 911", o "coche" si el coche de la entrada ya no existe
-export const carName = (t: Ticket) => (t.car ? `${t.car.brand} ${t.car.model}` : 'coche')
+// "Porsche 911", o "coche" (en su idioma) si el coche de la entrada ya no existe
+export const carName = (ticket: Ticket, t: Dict) => (ticket.car ? `${ticket.car.brand} ${ticket.car.model}` : t.ticket.car)
 
-export const STATUS_LABEL: Record<TicketStatus, string> = {
-  pending: 'En revisión',
-  accepted: 'Confirmada',
-  rejected: 'Sin plaza',
-}
-
-export const formatDay = (iso: string) =>
-  new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'long' }).format(new Date(`${iso}T00:00:00`))
+export const formatDay = (iso: string, locale: string) =>
+  new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long' }).format(new Date(`${iso}T00:00:00`))
 
 // ── Utilidades de fecha del evento ──────────────────────────────────────────
 
-const eventDate = (e: EventInfo) => new Date(`${e.date}T00:00:00`)
-const eventEndDate = (e: EventInfo) => new Date(`${e.endDate ?? e.date}T00:00:00`)
-const isMultiDay = (e: EventInfo) => !!e.endDate && e.endDate !== e.date
+const eventDate = (e: EventBase) => new Date(`${e.date}T00:00:00`)
+const eventEndDate = (e: EventBase) => new Date(`${e.endDate ?? e.date}T00:00:00`)
+const isMultiDay = (e: EventBase) => !!e.endDate && e.endDate !== e.date
 
-export const daysUntil = (e: EventInfo) => {
+export const daysUntil = (e: EventBase) => {
   const today = new Date()
   today.setHours(0, 0, 0, 0)
   return Math.round((eventDate(e).getTime() - today.getTime()) / 86_400_000)
 }
 
-export const countdownLabel = (e: EventInfo) => {
+export const countdownLabel = (e: EventBase, t: Dict) => {
   const d = daysUntil(e)
-  if (d > 1) return `Faltan ${d} días`
-  if (d === 1) return 'Es mañana'
-  if (d === 0) return 'Es hoy'
+  if (d > 1) return t.countdown.days(d)
+  if (d === 1) return t.countdown.tomorrow
+  if (d === 0) return t.countdown.today
   const today = new Date()
   today.setHours(0, 0, 0, 0)
-  if (today <= eventEndDate(e)) return 'En marcha'
-  return 'Evento finalizado'
+  if (today <= eventEndDate(e)) return t.countdown.live
+  return t.countdown.over
 }
 
-export const formatEventDate = (e: EventInfo, opts: Intl.DateTimeFormatOptions = { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) =>
-  new Intl.DateTimeFormat('es-ES', opts).format(eventDate(e))
+export const formatEventDate = (
+  e: EventBase,
+  locale: string,
+  opts: Intl.DateTimeFormatOptions = { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' },
+) => new Intl.DateTimeFormat(locale, opts).format(eventDate(e))
 
 // Días del evento: "24–25" (o "24" si dura un día)
-export const eventDays = (e: EventInfo) =>
+export const eventDays = (e: EventBase) =>
   isMultiDay(e) ? `${eventDate(e).getDate()}–${eventEndDate(e).getDate()}` : String(eventDate(e).getDate())
 
-// Fechas del evento en texto. long: "sábado 24 y domingo 25 de abril de 2027" · short: "sáb 24 – dom 25 abr"
-export function formatEventRange(e: EventInfo, style: 'long' | 'short' = 'long') {
-  if (!isMultiDay(e)) {
-    return formatEventDate(e, style === 'long' ? undefined : { weekday: 'short', day: 'numeric', month: 'short' })
-  }
-  const wd = (d: Date) => new Intl.DateTimeFormat('es-ES', { weekday: style }).format(d)
+// Fechas del evento en texto, en el idioma del usuario.
+// long: "sábado, 24 de abril – domingo, 25 de abril de 2027" (Intl resuelve orden y preposiciones)
+// short: "sáb 24 – dom 25 abr" (formato compacto para la entrada)
+export function formatEventRange(e: EventBase, locale: string, style: 'long' | 'short' = 'long') {
   const [a, b] = [eventDate(e), eventEndDate(e)]
-  if (style === 'short') {
-    const month = new Intl.DateTimeFormat('es-ES', { month: 'short' }).format(b)
-    return `${wd(a)} ${a.getDate()} – ${wd(b)} ${b.getDate()} ${month}`
+  if (style === 'long') {
+    const fmt = new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+    return isMultiDay(e) ? fmt.formatRange(a, b) : fmt.format(a)
   }
-  const tail = new Intl.DateTimeFormat('es-ES', { month: 'long', year: 'numeric' }).format(b)
-  return `${wd(a)} ${a.getDate()} y ${wd(b)} ${b.getDate()} de ${tail}`
+  // Algunos idiomas (pt-PT) no abrevian el día de la semana: se corta a mano
+  const wd = (d: Date) => {
+    const w = new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(d)
+    return w.length > 4 ? `${w.slice(0, 3)}.` : w
+  }
+  const month = new Intl.DateTimeFormat(locale, { month: 'short' }).format(b)
+  return isMultiDay(e) ? `${wd(a)} ${a.getDate()} – ${wd(b)} ${b.getDate()} ${month}` : `${wd(a)} ${a.getDate()} ${month}`
 }
 
-export const mapsUrl = (e: EventInfo) =>
+export const mapsUrl = (e: EventBase) =>
   `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${e.venue}, ${e.city}, ${e.province}`)}`
 
 // Descarga un .ics con el evento (día completo) para añadirlo al calendario (solo entradas aceptadas)
-export function downloadIcs(t: Ticket, code: string) {
-  const e = t.event
+export function downloadIcs(ticket: Ticket, e: EventBase, code: string, t: Dict) {
   const day = e.date.replaceAll('-', '')
   const next = new Date(eventEndDate(e).getTime() + 86_400_000)
   const end = `${next.getFullYear()}${String(next.getMonth() + 1).padStart(2, '0')}${String(next.getDate()).padStart(2, '0')}`
@@ -159,7 +134,7 @@ export function downloadIcs(t: Ticket, code: string) {
     `DTEND;VALUE=DATE:${end}`,
     `SUMMARY:${esc(`${e.name} ${e.year}`)}`,
     `LOCATION:${esc(`${e.venue}, ${e.city}`)}`,
-    `DESCRIPTION:${esc([`Entrada ${code}`, t.gate, t.doorsOpen && `desde las ${t.doorsOpen}`].filter(Boolean).join(' · '))}`,
+    `DESCRIPTION:${esc(t.ticket.ics(code, ticket.gate, ticket.doorsOpen))}`,
     'END:VEVENT',
     'END:VCALENDAR',
   ].join('\r\n')

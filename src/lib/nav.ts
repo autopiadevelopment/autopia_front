@@ -1,11 +1,12 @@
-// Secciones del área de usuario (menú lateral y tarjetas de inicio comparten numeración)
+// Secciones del área de usuario (menú lateral y tarjetas de inicio comparten numeración).
+// El texto de cada una está en el diccionario: t.nav[key]
 export const nav = [
-  { to: '/', label: 'Inicio', end: true },
-  { to: '/entrada', label: 'Mi entrada' },
-  { to: '/perfil', label: 'Perfil' },
-  { to: '/coches', label: 'Mis coches' },
-  { to: '/historial', label: 'Historial', soon: true },
-  { to: '/ayuda', label: "FAQ's" },
+  { to: '/', key: 'home', end: true },
+  { to: '/entrada', key: 'ticket' },
+  { to: '/perfil', key: 'profile' },
+  { to: '/coches', key: 'cars' },
+  { to: '/historial', key: 'history', soon: true },
+  { to: '/ayuda', key: 'help' },
 ] as const
 
 export const navNumber = (to: string) => String(nav.findIndex((n) => n.to === to) + 1).padStart(2, '0')

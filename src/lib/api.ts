@@ -30,13 +30,14 @@ export const setUnauthorizedHandler = (fn: () => void) => {
 
 export async function api<T = void>(
   path: string,
-  options: { method?: string; body?: unknown } = {},
+  options: { method?: string; body?: unknown; keepalive?: boolean } = {},
 ): Promise<T> {
   const token = tokenStore.get()
   // Un Blob/File (p. ej. una foto) se envía tal cual, con su tipo; lo demás, como JSON
   const raw = options.body instanceof Blob ? options.body : undefined
   const res = await fetch(`${BASE_URL}${path}`, {
     method: options.method ?? 'GET',
+    keepalive: options.keepalive, // que la petición termine aunque se salga de la página
     headers: {
       ...(options.body !== undefined && { 'Content-Type': raw ? raw.type : 'application/json' }),
       ...(token && { Authorization: `Bearer ${token}` }),
@@ -51,7 +52,7 @@ export async function api<T = void>(
     if (res.status === 401 && token) onUnauthorized()
     throw new ApiError(
       res.status,
-      data?.error?.message ?? 'Error inesperado del servidor',
+      data?.error?.message ?? '', // vacío → ErrorMessage muestra el genérico en el idioma del usuario
       data?.error?.details,
     )
   }

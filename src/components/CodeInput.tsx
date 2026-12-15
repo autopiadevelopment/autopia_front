@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useT } from '../i18n'
 
 const LENGTH = 6
 
@@ -13,6 +14,7 @@ interface Props {
 
 // Un único input real (pegar, autocompletar desde el SMS/email, borrar…) dibujado como seis casillas
 export function CodeInput({ value, onChange, onComplete, invalid, busy, autoFocus }: Props) {
+  const t = useT()
   const [focused, setFocused] = useState(false)
   const current = Math.min(value.length, LENGTH - 1)
 
@@ -52,7 +54,7 @@ export function CodeInput({ value, onChange, onComplete, invalid, busy, autoFocu
         inputMode="numeric"
         autoComplete="one-time-code"
         spellCheck={false}
-        aria-label="Código de verificación de 6 cifras"
+        aria-label={t.access.code.aria}
         aria-invalid={invalid}
         className="absolute inset-0 h-full w-full cursor-text bg-transparent text-transparent caret-transparent outline-none selection:bg-transparent"
       />

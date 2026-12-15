@@ -7,12 +7,9 @@ import { useAuth } from '../auth/AuthContext'
 // a la API (p. ej. PUT /users/me/newsletter) y el estado inicial leerse de /users/me.
 // ─────────────────────────────────────────────────────────────────────────────
 
-export const TOPICS = [
-  { id: 'events', label: 'Próximas ediciones' },
-  { id: 'routes', label: 'Rutas y quedadas' },
-  { id: 'stories', label: 'Historias del garaje' },
-] as const
-export type Topic = (typeof TOPICS)[number]['id']
+// El nombre de cada tema está en el diccionario: t.newsletter.topics[id]
+export const TOPICS = ['events', 'routes', 'stories'] as const
+export type Topic = (typeof TOPICS)[number]
 
 interface State {
   subscribed: boolean
