@@ -215,7 +215,7 @@ const es = {
     venue: 'Lugar',
     city: 'Ciudad',
     participantAccess: 'Acceso participantes',
-    none: (event: string) => `Todavía no tienes entrada para ${event}.`,
+    none: (event: string) => `Si tienes entrada para ${event}, aparecerá aquí muy pronto.`,
     addToCalendar: 'Añadir al calendario',
     completeCar: 'Completar la ficha del coche',
     note: {

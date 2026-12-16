@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { PromoTicket } from '../components/PromoTicket'
 import { QrCode } from '../components/QrCode'
 import { buttonClass } from '../components/styles'
-import { Button, Empty, ErrorMessage, Eyebrow, PageHeader, Section, Spinner } from '../components/ui'
+import { Button, ErrorMessage, Eyebrow, PageHeader, Section, Spinner } from '../components/ui'
 import { useT } from '../i18n'
 import { usePromoCode } from '../lib/promo'
 import {
@@ -162,7 +162,24 @@ function Progress({ ticket }: { ticket: TicketT }) {
 
 const textLink = 'underline underline-offset-4 hover:text-forest'
 
-// Todavía sin entrada: si tiene código de descuento, la puede comprar aquí mismo
+// Hueco de la entrada mientras no hay ninguna que enseñar
+function ComingSoon({ event }: { event: string }) {
+  const t = useT()
+  return (
+    <div className="mt-12 rounded-[2rem] border-2 border-dashed border-forest/25 p-8 motion-safe:animate-rise sm:p-12">
+      <span className="inline-flex items-center gap-2 rounded-full bg-forest px-4 py-1.5 text-[10px] font-bold uppercase tracking-[0.25em] text-paper">
+        <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-paper motion-safe:animate-pulse" />
+        {t.common.comingSoon}
+      </span>
+      <p className="mt-6 max-w-3xl font-serif text-3xl italic leading-snug sm:text-4xl">{t.ticket.none(event)}</p>
+      <p className="mt-6 text-xs text-forest/50">
+        <Link to="/ayuda#contacto" className={textLink}>{t.common.writeUs}</Link>
+      </p>
+    </div>
+  )
+}
+
+// Todavía sin entrada: el aviso de que aparecerá aquí y, debajo, la promoción si tiene código de descuento
 function NoTicket() {
   const t = useT()
   const e = useCurrentEvent()
@@ -177,16 +194,9 @@ function NoTicket() {
         action={<p className="font-serif text-3xl italic text-forest/70">{countdownLabel(e, t)}</p>}
       />
 
-      {code ? (
-        <PromoTicket code={code} />
-      ) : (
-        <>
-          <Empty>{t.ticket.none(`${e.name} ${e.year}`)}</Empty>
-          <p className="mb-12 text-xs text-forest/50">
-            <Link to="/ayuda#contacto" className={textLink}>{t.common.writeUs}</Link>
-          </p>
-        </>
-      )}
+      <ComingSoon event={`${e.name} ${e.year}`} />
+
+      {code && <PromoTicket code={code} />}
 
       <Section title={t.ticket.event} description={formatEventRange(e, t.locale)}>
         <p className="font-serif text-3xl italic leading-snug text-forest/80">{e.summary}</p>

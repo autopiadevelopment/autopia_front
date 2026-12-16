@@ -214,7 +214,7 @@ const ca: Dict = {
     venue: 'Lloc',
     city: 'Ciutat',
     participantAccess: 'Accés de participants',
-    none: (event) => `Encara no tens entrada per a ${event}.`,
+    none: (event) => `Si tens entrada per a ${event}, apareixerà aquí molt aviat.`,
     addToCalendar: 'Afegir al calendari',
     completeCar: 'Completar la fitxa del cotxe',
     note: {
